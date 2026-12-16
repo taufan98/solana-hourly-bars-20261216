@@ -50,7 +50,6 @@ const FAST_W = 0.06;
 const closes = new Map<string, number[]>();
 const opens = new Map<string, number[]>();
 const peak = new Map<string, number>();
-const entryK = new Map<string, number>();
 let equityPeak = 0;
 let cooldownUntil = -1;
 let deriskedAt = -99;
@@ -201,7 +200,6 @@ await runBars({
         const cur = weightOf(s);
         if (tgt - cur > BAND) {
           wants.push({ symbol: s, usdc: (tgt - cur) * equity });
-          if (!held.has(s)) entryK.set(s, k);
         }
       }
       pendingTarget = null;
@@ -249,7 +247,6 @@ await runBars({
         const barRet = bar && BigInt(bar.o) > 0n ? Number(BigInt(bar.c)) / Number(BigInt(bar.o)) - 1 : 0;
         if (barRet > -0.0005 || wants.length < 2) {
           wants.push({ symbol: s, usdc: fw * equity });
-          entryK.set(s, k);
         }
       }
       return capBuys(wants);
@@ -271,7 +268,6 @@ await runBars({
               const amt = Math.min(want - cur, 0.97 - exposure) * equity;
               wants.push({ symbol: s, usdc: amt });
               exposure += amt / equity;
-              if (!held.has(s)) entryK.set(s, k);
             }
           }
         }
@@ -323,7 +319,6 @@ await runBars({
       const cur = weightOf(s);
       if (tgt - cur > BAND) {
         wants.push({ symbol: s, usdc: (tgt - cur) * equity });
-        if (!held.has(s)) entryK.set(s, k);
       }
     }
     if (sells.length > 0) {
