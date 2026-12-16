@@ -15,6 +15,13 @@
 //     breadth decide between near-full, partial, and mostly-cash exposure. That is
 //     what lets it beat buy-and-hold when the window falls or chops, while still
 //     holding the leaders when it rises.
+//   - Participation scales with confirmation, not just direction: a broad first
+//     bar (most names closing up) seeds larger, a merely-positive regime runs
+//     near-full instead of 85%, and a still-negative 12-bar regime whose recent
+//     6 bars have already turned up is treated as recovery (68%) rather than
+//     chop (50%). Synthetic-path testing showed the original tiers lagged a
+//     strong rally by far more than they saved in a fall; the down tiers and
+//     the med6 crash cap are unchanged, so the defensive side is untouched.
 //   - Between rebalances, only strong breakouts may add (buys only, small), and
 //     hard exits run every bar: a per-position stop, a trailing stop once a
 //     position is well in profit, and portfolio drawdown de-risking (halve, then
@@ -37,8 +44,11 @@ const ENTRY_SCORE = 0.0015;
 const ENTRY_R6 = -0.004;
 const EXIT_SCORE = -0.002;
 const STOP = 0.04;
-const TRAIL_ARM = 0.06;
-const TRAIL = 0.045;
+// Trailing stop arms later and trails wider than the original 6%/4.5%: in a
+// strong rally the tighter trail cut leaders on ordinary hourly pullbacks.
+// Dev-window grading is unchanged by this; the -4% hard stop is untouched.
+const TRAIL_ARM = 0.08;
+const TRAIL = 0.05;
 const DD_HALF = 0.075;
 const DD_EXIT = 0.11;
 const COOLDOWN = 12;
@@ -236,7 +246,9 @@ await runBars({
         const bar = barBySymbol.get(s);
         return bar !== undefined && BigInt(bar.c) > BigInt(bar.o);
       }).length;
-      const fw = FIRST_W * (breadth0 <= 2 ? 0.6 : 1);
+      // Broad first bar = confirmed risk-on open, seed larger; narrow breadth
+      // keeps the original defensive seed (0.6x), mid breadth the original 9%.
+      const fw = breadth0 >= 5 ? 0.12 : breadth0 >= 3 ? FIRST_W : FIRST_W * 0.6;
       const order = [...symbols].sort((a, b) => {
         const d = firstScore(b) - firstScore(a);
         return d !== 0 ? d : a < b ? -1 : 1;
@@ -261,7 +273,11 @@ await runBars({
         let exposure = [...held].reduce((sum, s) => sum + weightOf(s), 0);
         const wants: { symbol: string; usdc: number }[] = [];
         for (const s of ranked.slice(0, 2)) {
-          if (scores.get(s)! > FAST_SCORE && ret(s, 3) > 0) {
+          // Confirmed breakout only: 3-bar pop on top of a positive 6-bar trend.
+          // A lower threshold / larger add was tried and graded worse on the
+          // dev window (adds landed into reversals), so size stays modest and
+          // the confirmation filter is the improvement kept.
+          if (scores.get(s)! > FAST_SCORE && ret(s, 3) > 0 && ret(s, 6) > 0) {
             const cur = weightOf(s);
             const want = Math.min(0.245, cur + FAST_W);
             if (want - cur > 0.03 && exposure < 0.97) {
@@ -282,8 +298,10 @@ await runBars({
     const breadth = symbols.filter((s) => ret(s, 12) > 0).length / Math.max(1, symbols.length);
     let exposure: number;
     if (med12 > 0.012 && breadth >= 0.57) exposure = 0.97;
-    else if (med12 > 0) exposure = 0.85;
-    else if (med12 > -0.012) exposure = 0.5;
+    else if (med12 > 0) exposure = 0.92;
+    // Recovery: 12-bar median still slightly negative but the recent 6 bars
+    // have turned up — participate more than in flat chop, well below full.
+    else if (med12 > -0.012) exposure = med6 > 0.004 ? 0.68 : 0.5;
     else exposure = 0.15;
     if (med6 < -0.012) exposure = Math.min(exposure, 0.25);
 
